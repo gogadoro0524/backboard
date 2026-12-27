@@ -1,0 +1,275 @@
+.notePage {
+  --ink: #242423;
+  min-height: 100dvh;
+  color: var(--ink);
+  background: #fff;
+  letter-spacing: -0.018em;
+}
+.noteHeader {
+  position: sticky;
+  top: 0;
+  padding: 13px 24px;
+  z-index: 10;
+  background: #fffffffa;
+}
+.noteHeader .icon,
+.noteBack {
+  color: #696966;
+}
+.noteBack {
+  height: 34px;
+  font-size: 13.5px;
+  gap: 5px;
+  max-width: 55vw;
+}
+.noteBack:hover {
+  color: var(--ink);
+}
+.noteBack svg {
+  width: 17px;
+}
+.saveState {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #80807d;
+}
+.saveState svg {
+  width: 13px;
+}
+.noteAlert {
+  position: sticky;
+  top: 60px;
+  z-index: 9;
+  background: #fff5ec;
+  color: #833c22;
+  text-align: center;
+  font-size: 13px;
+  padding: 10px;
+  line-height: 1.7;
+}
+.noteAlert button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  margin-left: 12px;
+}
+.notePaper {
+  max-width: 756px;
+  padding: clamp(52px, 9.3vh, 130px) 36px 30vh;
+  margin: 0 auto;
+  font:
+    400 17px/1.78 Inter,
+    "Pretendard Variable",
+    sans-serif;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  caret-color: var(--ink);
+}
+.notePaper textarea,
+.notePaper textarea:focus {
+  display: block;
+  width: 100%;
+  resize: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  outline: none;
+  background: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+.notePaper textarea:first-child {
+  font-weight: 720;
+  font-size: 38px;
+  line-height: 1.32;
+  letter-spacing: -0.045em;
+  margin: 0 0 23px;
+}
+.notePaper textarea::placeholder {
+  color: #b9b9b5;
+}
+.notePaper .tiptap,
+.notePaper .rawNote {
+  min-height: 52vh;
+  outline: 0;
+}
+.notePaper .tiptap {
+  white-space: pre-wrap;
+}
+.notePaper .rawNote {
+  overflow: auto;
+  font: inherit;
+}
+.notePaper .tiptap .is-editor-empty:first-child:before {
+  content: attr(data-placeholder);
+  pointer-events: none;
+  float: left;
+  height: 0;
+  font-weight: 400;
+  color: #a0a09d;
+}
+.notePaper .tiptap p {
+  line-height: inherit;
+  margin: 0.36em 0;
+}
+.notePaper :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.4;
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  margin: 1.35em 0 0.44em;
+}
+.notePaper h1 {
+  font-size: 1.6em;
+}
+.notePaper h2 {
+  font-size: 1.32em;
+}
+.notePaper h3 {
+  font-size: 1.12em;
+}
+.notePaper .tiptap > :first-child {
+  margin-top: 0;
+}
+.notePaper a {
+  color: inherit;
+  text-decoration-color: #aaaaa8;
+  text-underline-offset: 0.22em;
+}
+.notePaper strong {
+  font-weight: 700;
+}
+.notePaper :is(ol, ul) {
+  padding-left: 1.45em;
+  margin: 0.45em 0;
+}
+.notePaper li {
+  margin: 0.16em 0;
+  padding-left: 0.1em;
+}
+.notePaper .tiptap li p {
+  margin: 0;
+}
+.notePaper li::marker {
+  color: #636360;
+}
+.notePaper ul[data-type="taskList"] {
+  list-style: none;
+  padding: 0;
+}
+.notePaper li[data-type="taskItem"],
+.notePaper ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.64em;
+  padding: 0;
+}
+.notePaper li > div {
+  min-width: 0;
+  flex: 1;
+}
+.notePaper li > label {
+  flex: none;
+  display: flex;
+  height: 1.78em;
+  align-items: center;
+}
+.notePaper input[type="checkbox"] {
+  accent-color: #252525;
+  cursor: pointer;
+  display: block;
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+}
+.notePaper li[data-checked="true"] > div > p {
+  color: #999995;
+  text-decoration: line-through;
+}
+.notePaper blockquote {
+  margin: 1.2em 0;
+  padding: 0 0 0 1em;
+  border-left: 2px solid #888;
+  color: #62625e;
+}
+.notePaper code {
+  background: #f4f4f2;
+  border-radius: 4px;
+  padding: 0.16em 0.28em;
+  font-size: 0.9em;
+}
+.notePaper pre {
+  margin: 1em 0;
+  padding: 16px 20px;
+  background: #f7f7f5;
+  border-radius: 7px;
+  white-space: pre-wrap;
+}
+.notePaper pre code {
+  background: none;
+  padding: 0;
+}
+.notePaper hr {
+  border: none;
+  border-top: 1px solid #e5e5e3;
+  margin: 1.7em 0;
+}
+.notePaper .ProseMirror-selectednode {
+  outline: 1px solid #aaa;
+}
+.notePage .blockPicker {
+  position: fixed;
+  right: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  width: 188px;
+  z-index: 11;
+  scrollbar-width: thin;
+}
+.blockPicker button.marked {
+  background: #f1f1ef;
+}
+.blockPicker button {
+  color: #373735;
+  font-size: 14px;
+  height: 37px;
+}
+.blockPicker svg {
+  color: #737370;
+}
+.markPicker {
+  padding: 4px;
+  background: #242424;
+  box-shadow: 0 4px 14px #0002;
+  border-radius: 9px;
+  gap: 1px;
+}
+.markPicker .icon {
+  color: #fff;
+}
+.markPicker .icon:is(:hover, [aria-pressed="true"]) {
+  background: #ffffff29;
+}
+.markPicker svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 620px) {
+  .noteHeader {
+    padding: 10px 15px;
+  }
+  .notePaper {
+    padding: 40px 24px 28vh;
+    font-size: 16.5px;
+  }
+  .notePaper textarea:first-child {
+    font-size: 31px;
+    margin-bottom: 18px;
+  }
+  .notePaper .tiptap .is-editor-empty:first-child:before {
+    font-size: 15px;
+  }
+}

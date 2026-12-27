@@ -1,0 +1,15 @@
+{
+  "name": "backboard-local-preview",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory":"../dist",
+    "not_found_handling":"single-page-application",
+    "run_worker_first":["/api/*","/mcp","/health"]
+  },
+  "durable_objects": {"bindings":[{"name":"WORKSPACE","class_name":"Workspace"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["Workspace"]}]
+}
