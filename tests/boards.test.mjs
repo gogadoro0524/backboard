@@ -49,14 +49,15 @@ test("collection removal leaves boards; archiving invalidates review links", () 
   assert(!db.auth(link.token, "share"));
   db.db.close();
 });
-async function harness(t) {
+async function harness(t, { password = secret(), https = false } = {}) {
   const store = new Store(),
-    password = secret(),
     server = createServer();
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const url = "http://127.0.0.1:" + server.address().port;
-  server.on("request", appFor(store, url, password));
+  const port = server.address().port;
+  const url = "http://127.0.0.1:" + port;
+  const origin = (https ? "https://" : "http://") + "127.0.0.1:" + port;
+  server.on("request", appFor(store, origin, password));
   t.after(() => {
     server.closeAllConnections();
     server.close();
@@ -213,4 +214,66 @@ test("MCP clients exchange content and comments, scoped read-only client cannot 
   store.revoke(reader.auth.id, "agent");
   assert(!store.auth(reader.auth.token, "agent"));
   for (const p of [reader, first, second]) await p.c.close();
+});
+test("archived board rejects resolve and MCP edit_board returns archived error before match check", async (t) => {
+  const { call, password, store, url } = await harness(t);
+  const s = await call("/api/login", { key: password });
+  const h = { cookie: s.headers.get("set-cookie").split(";")[0] };
+  const board = store.create(input, "a");
+  const comment = store.comment(board.id, { body: "check", version: 1 }, "a");
+  store.meta(board.id, { archived: true });
+
+  const httpRes = await call("/api/boards/" + board.id + "/resolve", {
+    id: comment.id,
+    resolved: true,
+  }, h);
+  assert.equal(httpRes.status, 409);
+
+  const auth = store.issue("agent", "A");
+  const client = new Client({ name: "A", version: "1" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url + "/mcp"), {
+      requestInit: { headers: { authorization: "Bearer " + auth.token } },
+    }),
+  );
+  t.after(() => client.close());
+
+  const resolveRes = await client.callTool({
+    name: "resolve_comment",
+    arguments: { id: board.id, commentId: comment.id, resolved: true },
+  });
+  assert.equal(resolveRes.isError, true);
+  assert.match(resolveRes.content[0].text, /보관/);
+  assert.equal(store.comments(board.id)[0].resolved, false);
+
+  const editRes = await client.callTool({
+    name: "edit_board",
+    arguments: {
+      id: board.id,
+      baseVersion: 1,
+      find: "NON_EXISTENT_TEXT",
+      replace: "updated",
+    },
+  });
+  assert.equal(editRes.isError, true);
+  assert.match(editRes.content[0].text, /보관/);
+  assert.doesNotMatch(editRes.content[0].text, /일치/);
+});
+test("login accepts >100-char owner key and HTTPS logout clears cookie with Secure", async (t) => {
+  const longKey = "k".repeat(128);
+  const { call } = await harness(t, { password: longKey, https: true });
+  const login = await call("/api/login", { key: longKey });
+  assert.equal(login.status, 200);
+  const loginCookie = login.headers.get("set-cookie");
+  assert.match(loginCookie, /^__Host-boards=/);
+  assert.match(loginCookie, /;\s*Secure\b/i);
+
+  const h = { cookie: loginCookie.split(";")[0] };
+  const logout = await call("/api/logout", {}, h);
+  assert.equal(logout.status, 200);
+  const clearCookie = logout.headers.get("set-cookie");
+  assert.match(clearCookie, /^__Host-boards=;/);
+  assert.match(clearCookie, /;\s*Secure\b/i);
+  assert.match(clearCookie, /;\s*HttpOnly\b/i);
+  assert.match(clearCookie, /;\s*SameSite=Lax\b/i);
 });

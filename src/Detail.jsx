@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
   ChevronLeft,
+  Database,
+  PanelsTopLeft,
   Folder,
   ArrowUp,
   Check,
@@ -36,6 +38,8 @@ import {
   clientError,
 } from "./core.jsx";
 
+import DataEditor from "./templates/DataEditor.jsx";
+
 export function Editor({ seed, folders, close, saved }) {
   const [title, name] = useState(seed.title || ""),
     [source, write] = useState(seed.source || ""),
@@ -45,7 +49,8 @@ export function Editor({ seed, folders, close, saved }) {
   const [preview, show] = useState(false),
     [busy, lock] = useState(false),
     [error, err] = useState(""),
-    [conflict, compare] = useState(null);
+    [conflict, compare] = useState(null),
+    [baseVersion, setBase] = useState(seed.version);
   const requestId = useRef(crypto.randomUUID());
   const dirty =
     title !== (seed.title || "") ||
@@ -65,15 +70,16 @@ export function Editor({ seed, folders, close, saved }) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  async function save() {
+  async function save(nextBase = baseVersion) {
     lock(true);
     err("");
+    if (nextBase !== baseVersion) setBase(nextBase);
     try {
       const data = { title, source, format };
       const b = seed.id
         ? await api("/boards/" + seed.id + "/update", {
             ...data,
-            baseVersion: seed.version,
+            baseVersion: nextBase,
             note,
           })
         : await api("/boards", {
@@ -81,11 +87,14 @@ export function Editor({ seed, folders, close, saved }) {
             collection,
             requestId: requestId.current,
           });
+      compare(null);
       saved(b.id);
     } catch (e) {
       err(clientError(e));
-      if (e.status === 409 && seed.id)
-        compare(await api("/boards/" + seed.id).catch(() => null));
+      if (e.status === 409 && seed.id) {
+        const latest = await api("/boards/" + seed.id).catch(() => null);
+        compare(latest && !latest.archived ? latest : null);
+      }
     } finally {
       lock(false);
     }
@@ -119,7 +128,7 @@ export function Editor({ seed, folders, close, saved }) {
           <button
             className="btn primary"
             disabled={!title.trim() || !source.trim() || busy || !!conflict}
-            onClick={save}
+            onClick={() => save()}
           >
             <Check />
             {busy ? "저장 중" : seed.id ? "버전 저장" : "만들기"}
@@ -133,13 +142,15 @@ export function Editor({ seed, folders, close, saved }) {
           onChange={(e) => set(e.target.value)}
         >
           <option value="html">HTML</option>
-          <option value="markdown">Markdown</option>
+          <option value="markdown" disabled={!!seed.datasets?.length}>
+            Markdown
+          </option>
         </Select>
         {!seed.id ? (
           <FolderSelect folders={folders} value={collection} change={folder} />
         ) : (
           <input
-            placeholder={"v" + seed.version + "에서 바꾼 내용 (선택)"}
+            placeholder={"v" + baseVersion + "에서 바꾼 내용 (선택)"}
             value={note}
             onChange={(e) => describe(e.target.value)}
             maxLength={200}
@@ -179,9 +190,29 @@ export function Editor({ seed, folders, close, saved }) {
             <>
               <h4>서버 원본 v{conflict.version} · 내 초안은 왼쪽에 보관 중</h4>
               <textarea readOnly value={conflict.source} />
-              <button className="btn" onClick={download}>
-                내 초안 내려받기
-              </button>
+              <div className="row" style={{ padding: "8px 12px" }}>
+                <button className="btn" onClick={download}>
+                  내 초안 내려받기
+                </button>
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => {
+                    setBase(conflict.version);
+                    compare(null);
+                    err("");
+                  }}
+                >
+                  v{conflict.version} 기준으로 계속
+                </button>
+                <button
+                  className="btn primary"
+                  disabled={!title.trim() || !source.trim() || busy}
+                  onClick={() => save(conflict.version)}
+                >
+                  v{conflict.version} 위에 저장
+                </button>
+              </div>
             </>
           ) : (
             <>
@@ -189,7 +220,9 @@ export function Editor({ seed, folders, close, saved }) {
                 <Eye /> 미리보기 <span>외부 리소스와 스크립트 차단</span>
               </h4>
               {source ? (
-                <Frame board={{ title, format, source }} />
+                <Frame
+                  board={{ title, format, source, datasets: seed.datasets }}
+                />
               ) : (
                 <div className="empty">
                   <Eye />
@@ -205,6 +238,7 @@ export function Editor({ seed, folders, close, saved }) {
 }
 export function Detail({
   board: b,
+  templates,
   reload,
   close,
   dialog,
@@ -212,6 +246,7 @@ export function Detail({
   panel,
   notify,
 }) {
+  const [editingData, editData] = useState(false);
   const [old, set] = useState(null),
     [run, exec] = useState(false),
     [busy, lock] = useState(false),
@@ -317,6 +352,21 @@ export function Detail({
               </Icon>
               {!b.archived ? (
                 <>
+                  {b.format === "html" && !old && (
+                    <>
+                      <Icon label="템플릿으로 저장" onClick={templates}>
+                        <PanelsTopLeft />
+                      </Icon>
+                      <button
+                        className="btn tool"
+                        aria-label="데이터"
+                        onClick={() => editData(true)}
+                      >
+                        <Database />
+                        <span>데이터</span>
+                      </button>
+                    </>
+                  )}
                   {b.format !== "note" && (
                     <button
                       className="btn tool"
@@ -354,6 +404,22 @@ export function Detail({
           )}
         </div>
       </header>
+      {editingData && !guest && !b.archived && (
+        <DataEditor
+          board={b}
+          close={() => editData(false)}
+          save={async ({ baseVersion, datasets }) => {
+            await api("/boards/" + b.id + "/update", {
+              baseVersion,
+              datasets,
+              note: "데이터 수정",
+            });
+            await reload();
+            editData(false);
+            notify("데이터를 저장했어요.");
+          }}
+        />
+      )}
       {old && (
         <div className="old row spread">
           <span>이전 버전 v{old.version} 미리보기</span>
@@ -419,9 +485,11 @@ export function Detail({
               aria-label="화면에 위치 지정"
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
+                const clamp = (n) =>
+                  Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0.5));
                 point({
-                  x: (e.clientX - r.x) / r.width,
-                  y: (e.clientY - r.y) / r.height,
+                  x: clamp((e.clientX - r.x) / r.width),
+                  y: clamp((e.clientY - r.y) / r.height),
                 });
                 aim(false);
                 input.current?.focus();

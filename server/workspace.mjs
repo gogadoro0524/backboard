@@ -1,5 +1,10 @@
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
+import {
+  renderData,
+  validateDatasets,
+  validateTemplate,
+} from "../src/templates/model.mjs";
 import { examples } from "./examples.mjs";
 export const secret = () => randomBytes(32).toString("base64url");
 export const digest = (s) => createHash("sha256").update(s).digest("hex");
@@ -7,15 +12,40 @@ export function fail(status, message) {
   throw Object.assign(new Error(message), { status });
 }
 export const title = z.string().trim().min(1).max(100);
+export const loginKey = z.string().trim().min(1).max(1024);
 export const source = z.string().max(800000);
 function checkBody(format, text) {
   if (format !== "note" && !text.trim()) fail(400, "본문을 입력하세요.");
 }
 const format = z.enum(["html", "markdown", "note"]);
+const datasets = z
+  .array(
+    z.strictObject({
+      slot: z.string(),
+      fields: z.array(
+        z.strictObject({
+          key: z.string(),
+          label: z.string(),
+          type: z.enum(["text", "number", "boolean"]),
+        }),
+      ),
+      records: z.array(
+        z.strictObject({
+          id: z.string(),
+          body: z.record(
+            z.string(),
+            z.union([z.string(), z.number(), z.boolean()]),
+          ),
+        }),
+      ),
+    }),
+  )
+  .optional();
 const revision = z.number().int().positive();
 const folder = z.string().trim().max(50);
 export const input = {
   create: {
+    datasets,
     title,
     format,
     source,
@@ -23,6 +53,7 @@ export const input = {
     requestId: z.string().uuid().optional(),
   },
   update: {
+    datasets,
     baseVersion: revision,
     title: title.optional(),
     source: source.optional(),
@@ -46,8 +77,14 @@ export const parse = (fields, data) => z.object(fields).strict().parse(data);
 export class WorkspaceStore {
   initialize(demo) {
     this.db.exec(
-      "CREATE TABLE IF NOT EXISTS credentials(hash TEXT PRIMARY KEY,body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS boards(id TEXT PRIMARY KEY, info TEXT NOT NULL);CREATE TABLE IF NOT EXISTS versions(board TEXT REFERENCES boards(id),n INTEGER,body TEXT NOT NULL,PRIMARY KEY(board,n));CREATE TABLE IF NOT EXISTS comments(id TEXT PRIMARY KEY,board TEXT REFERENCES boards(id),body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, signature TEXT NOT NULL, board TEXT);CREATE TABLE IF NOT EXISTS folders(name TEXT PRIMARY KEY);CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY)",
+      "CREATE TABLE IF NOT EXISTS credentials(hash TEXT PRIMARY KEY,body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS boards(id TEXT PRIMARY KEY, info TEXT NOT NULL);CREATE TABLE IF NOT EXISTS versions(board TEXT REFERENCES boards(id),n INTEGER,body TEXT NOT NULL,PRIMARY KEY(board,n));CREATE TABLE IF NOT EXISTS comments(id TEXT PRIMARY KEY,board TEXT REFERENCES boards(id),body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, signature TEXT NOT NULL, board TEXT);CREATE TABLE IF NOT EXISTS folders(name TEXT PRIMARY KEY);CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY);CREATE INDEX IF NOT EXISTS comments_board ON comments(board);CREATE INDEX IF NOT EXISTS credentials_kind_board ON credentials(json_extract(body,'$.kind'),json_extract(body,'$.board'))",
     );
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS dashboard_data(
+        id TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL,
+        PRIMARY KEY(id,version), FOREIGN KEY(id,version) REFERENCES versions(board,n));
+      CREATE TABLE IF NOT EXISTS templates(id TEXT PRIMARY KEY,body TEXT NOT NULL)
+    `);
     if (demo)
       this.atomic(() => {
         if (
@@ -70,6 +107,43 @@ export class WorkspaceStore {
       .prepare(sql)
       .all(...args)
       .map((row) => JSON.parse(row.body));
+  }
+  templates() {
+    return this.db
+      .prepare("SELECT id, body FROM templates ORDER BY rowid DESC")
+      .all()
+      .map(({ id, body }) => ({ id, template: JSON.parse(body) }));
+  }
+  addTemplate(raw) {
+    const template = validateTemplate(raw);
+    const id = randomUUID();
+    this.query(
+      "INSERT INTO templates VALUES (?,?)",
+      id,
+      JSON.stringify(template),
+    );
+    return { id, template };
+  }
+  removeTemplate(raw) {
+    const { id } = parse({ id: z.string().uuid() }, raw);
+    if (!this.query("DELETE FROM templates WHERE id=?", id).changes)
+      fail(404, "이미 삭제된 템플릿이에요.");
+    return { ok: true };
+  }
+  writeDatasets(id, version, format, sets) {
+    if (!sets.length) return;
+    if (format !== "html")
+      fail(400, "HTML 대시보드에만 데이터를 연결할 수 있어요.");
+    this.query(
+      "INSERT INTO dashboard_data VALUES (?,?,?)",
+      id,
+      version,
+      JSON.stringify(validateDatasets(sets)),
+    );
+  }
+  preview(id) {
+    const { source, datasets } = this.get(id);
+    return renderData(source, datasets);
   }
   issue(kind, name, data = {}) {
     const token = secret();
@@ -115,7 +189,15 @@ export class WorkspaceStore {
     const data =
       this.rows("SELECT body FROM versions WHERE board=? AND n=?", id, n)[0] ||
       fail(404, "해당 버전이 없어요.");
-    return { ...b, ...data, latest: b.version };
+    const datasets =
+      data.format === "html"
+        ? this.rows(
+            "SELECT body FROM dashboard_data WHERE id=? AND version=?",
+            id,
+            n,
+          )[0] || []
+        : undefined;
+    return { ...b, ...data, datasets, latest: b.version };
   }
   history(id) {
     this.info(id);
@@ -166,19 +248,28 @@ export class WorkspaceStore {
       source,
       format,
       collection = "",
+      datasets = [],
       requestId,
     } = parse(input.create, raw);
     checkBody(format, source);
+    const signature = () =>
+      digest(
+        JSON.stringify([
+          title,
+          format,
+          source,
+          collection,
+          author,
+          ...(datasets.length ? [datasets] : []),
+        ]),
+      );
     return this.atomic(() => {
       if (requestId) {
         const r = this.db
           .prepare("SELECT * FROM requests WHERE id=?")
           .get(requestId);
         if (r) {
-          if (
-            r.signature !==
-            digest(JSON.stringify([title, format, source, collection, author]))
-          )
+          if (r.signature !== signature())
             fail(409, "요청 ID가 다른 입력에 사용됐어요.");
           return this.get(r.board, 1);
         }
@@ -213,11 +304,12 @@ export class WorkspaceStore {
           note: "처음 생성",
         }),
       );
+      this.writeDatasets(id, 1, format, datasets);
       if (requestId)
         this.query(
           "INSERT INTO requests VALUES (?,?,?)",
           requestId,
-          digest(JSON.stringify([title, format, source, collection, author])),
+          signature(),
           id,
         );
       return this.get(id);
@@ -238,11 +330,17 @@ export class WorkspaceStore {
       const old = this.get(id),
         title = data.title ?? b.title,
         format = data.format ?? b.format,
-        source = data.source ?? old.source;
+        source = data.source ?? old.source,
+        sets = data.datasets ?? old.datasets ?? [];
       if ((format === "note") !== (old.format === "note"))
         fail(400, "노트와 대시보드 간에는 형식을 바꿀 수 없어요.");
       checkBody(format, source);
-      if (title === old.title && format === old.format && source === old.source)
+      if (
+        title === old.title &&
+        format === old.format &&
+        source === old.source &&
+        JSON.stringify(sets) === JSON.stringify(old.datasets ?? [])
+      )
         return old;
       const version = b.version + 1,
         updated = Date.now();
@@ -260,6 +358,7 @@ export class WorkspaceStore {
           note: data.note || "내용 수정",
         }),
       );
+      this.writeDatasets(id, version, format, sets);
       this.query(
         "UPDATE boards SET info=? WHERE id=?",
         JSON.stringify({
@@ -278,10 +377,17 @@ export class WorkspaceStore {
   }
   restore(id, raw, author) {
     const { version, baseVersion } = parse(input.restore, raw),
-      { source, title, format } = this.get(id, version);
+      { source, title, format, datasets = [] } = this.get(id, version);
     return this.update(
       id,
-      { source, title, format, baseVersion, note: "v" + version + "에서 복원" },
+      {
+        source,
+        title,
+        format,
+        datasets,
+        baseVersion,
+        note: "v" + version + "에서 복원",
+      },
       author,
     );
   }
@@ -306,37 +412,49 @@ export class WorkspaceStore {
       id,
     );
   }
-  comment(id, raw, author) {
+  comment(id, raw, author, { latestOnly = false } = {}) {
     const data = parse(input.comment, raw);
     if ((data.x == null) !== (data.y == null))
       fail(400, "좌표가 올바르지 않아요.");
-    if (this.get(id, data.version).archived) fail(409, "보관된 문서예요.");
-    const c = {
-      ...data,
-      author,
-      id: randomUUID(),
-      created: Date.now(),
-      resolved: false,
-    };
-    this.query(
-      "INSERT INTO comments VALUES (?,?,?)",
-      c.id,
-      id,
-      JSON.stringify(c),
-    );
-    return c;
+    return this.atomic(() => {
+      const b = this.info(id);
+      if (b.archived) fail(409, "보관된 문서예요.");
+      if (latestOnly && data.version !== b.version)
+        fail(409, "최신 버전을 다시 열어주세요.");
+      this.get(id, data.version);
+      const c = {
+        ...data,
+        author,
+        id: randomUUID(),
+        created: Date.now(),
+        resolved: false,
+      };
+      this.query(
+        "INSERT INTO comments VALUES (?,?,?)",
+        c.id,
+        id,
+        JSON.stringify(c),
+      );
+      return c;
+    });
   }
   resolve(id, cid, resolved, actor) {
-    const c =
-      this.comments(id).find((x) => x.id === cid) ||
-      fail(404, "댓글을 찾지 못했어요.");
-    const next = { ...c, resolved, resolvedBy: resolved ? actor : null };
-    this.query(
-      "UPDATE comments SET body=? WHERE board=? AND id=?",
-      JSON.stringify(next),
-      id,
-      cid,
-    );
-    return next;
+    return this.atomic(() => {
+      if (this.info(id).archived) fail(409, "보관된 문서예요.");
+      const c =
+        this.rows(
+          "SELECT body FROM comments WHERE board=? AND id=?",
+          id,
+          cid,
+        )[0] || fail(404, "댓글을 찾지 못했어요.");
+      const next = { ...c, resolved, resolvedBy: resolved ? actor : null };
+      this.query(
+        "UPDATE comments SET body=? WHERE board=? AND id=?",
+        JSON.stringify(next),
+        id,
+        cid,
+      );
+      return next;
+    });
   }
 }

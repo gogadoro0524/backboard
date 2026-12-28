@@ -43,6 +43,6 @@ server.listen(Number(process.env.BACKBOARD_PORT || 0),"127.0.0.1",()=>{
     process.stdin.on('end',finish);
   } else {
     writeFileSync(signalFile, JSON.stringify({origin,control}),{mode:0o600});
-    process.send({url:login()});
+    process.send?.({url:login()});
   }
 });

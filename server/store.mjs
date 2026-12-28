@@ -35,7 +35,7 @@ export class Store extends WorkspaceStore {
       this.db.exec("COMMIT");
       return v;
     } catch (e) {
-      this.db.exec("ROLLBACK");
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
       throw e;
     }
   }

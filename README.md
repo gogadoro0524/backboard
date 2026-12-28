@@ -1,4 +1,4 @@
-# Backboard
+# 109
 
 AI 에이전트와 함께 편집하는 노트와 HTML 대시보드입니다. 내 컴퓨터나 내 Cloudflare 계정에 저장하고 Codex와 Claude에서 같은 문서를 이어서 편집하세요.
 
@@ -15,7 +15,7 @@ AI 에이전트와 함께 편집하는 노트와 HTML 대시보드입니다. 내
 macOS 또는 Linux에서 Node.js 24 이상, npm, Git, GitHub CLI와 unzip을 준비하세요. `gh auth status`로 사용할 GitHub 계정을 먼저 확인하세요. 빈 폴더에서 설치 파일을 내려받고 내용을 검토한 뒤 실행하세요.
 
 ```sh
-curl -fsSLo install.mjs https://raw.githubusercontent.com/gogadoro0524/backboard/v0.1.0/install.mjs
+curl -fsSLo install.mjs https://raw.githubusercontent.com/gogadoro0524/backboard/v0.2.0/install.mjs
 node install.mjs cloud --fork
 ```
 
@@ -53,6 +53,14 @@ Node.js 24 이상과 npm이 필요합니다. 받은 코드를 확인하고 이 �
 이 작업은 본인의 Cloudflare 계정에 새 Worker와 SQLite 기반 Durable Object를 만듭니다. 계정 권한과 workers.dev 주소가 필요합니다. 본인 계정에서 승인하고, 요금제와 한도를 확인하세요. 여러 계정이 있으면 원하는 CLOUDFLARE_ACCOUNT_ID를 먼저 지정하세요. 원격 배포 없이 빌드만 확인하려면 `node setup.mjs check-cloud`를 사용합니다.
 
 계정 로그인이 필요하면 브라우저 안내를 따르세요. 비대화형 터미널에서는 설치 후 cloud 폴더에서 `node node_modules/wrangler/bin/wrangler.js login`으로 직접 인증한 뒤 상위 폴더의 설치 명령을 다시 실행하세요. 성공 시 자신의 workers.dev URL 및 MCP 주소가 표시됩니다. 다시 로그인할 때는 `node setup.mjs open-cloud`를 실행하세요. 같은 폴더에서 재배포하면 같은 Worker 이름과 소유자 키를 사용합니다. .private/cloud.json은 소유자 키입니다. 그 외 설정과 함께 .private 폴더를 비공개로 백업하세요. 새 설치에 다른 워크스페이스의 데이터는 옮기지 않습니다.
+
+## 템플릿과 데이터
+
+**템플릿 → 레이아웃**에서 새 HTML 대시보드를 만들고, **컴포넌트**를 기존 문서나 새 문서에 넣을 수 있습니다. **새 템플릿**은 기존 대시보드 또는 직접 입력한 HTML로 만듭니다. 카드에서 **공유**를 눌러 파일이나 코드를 전달하세요. 다른 설치에서는 **가져오기**로 저장합니다. 데이터 행은 제외되며 HTML에 직접 쓴 내용과 필드 구조는 포함됩니다.
+
+대시보드 상단의 **데이터**에서 표와 행을 편집합니다. 로컬과 Cloudflare 모두 보드 버전별로 같은 `datasets` 배열을 저장합니다. 각 표는 보드 안에서 고유한 `slot`, 필드 정의 `fields`와 `records`를 가집니다. 필드 유형은 `text`, `number`, `boolean`입니다. `<span data-bb="sales.amount">—</span>`은 첫 행의 값을 표시합니다. `<!--bb:sales-->`와 `<!--/bb:sales-->`로 감싸면 행마다 반복합니다. 검토 링크에는 HTML에 연결한 값이 표시됩니다.
+
+MCP의 `read_board`로 최신 버전과 데이터를 확인합니다. `update_board`에서 `datasets`를 생략하면 표가 유지되고, 전달하면 표 전체가 교체됩니다. 이전 버전 복원 시 화면과 행이 함께 복원됩니다.
 
 ## MCP
 

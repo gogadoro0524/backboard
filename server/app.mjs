@@ -1,6 +1,6 @@
 import express from "express";
 import { z } from "zod";
-import { root, fail, digest, title, parse } from "./store.mjs";
+import { root, fail, digest, title, loginKey, parse } from "./store.mjs";
 import { mcp } from "./mcp.mjs";
 import { timingSafeEqual } from "node:crypto";
 export function appFor(store, origin, ownerKey) {
@@ -38,40 +38,20 @@ export function appFor(store, origin, ownerKey) {
     next();
   });
   app.use(express.json({ limit: "4mb" }));
-  app.use("/api", (q, r, next) => {
-    if (q.method === "POST" && store.flush) {
-      const send = r.json.bind(r);
-      r.json = (data) => {
-        if (r.statusCode >= 400) return send(data);
-        store
-          .flush()
-          .then(() => send(data))
-          .catch((e) => {
-            r.removeHeader("Set-Cookie");
-            r.status(e.status || 503);
-            send({
-              error: e.status ? e.message : "저장 실패. 다시 시도하세요.",
-            });
-          });
-        return r;
-      };
-    }
-    next();
-  });
   app.get("/health", (_, r) => r.json({ service: "backboard", ok: true }));
   app.all("/mcp", async (q, r) => {
     const token = q.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     const agent = store.auth(token, "agent");
     if (!agent)
       return r
-        .set("WWW-Authenticate", 'Bearer realm="Backboard"')
+        .set("WWW-Authenticate", 'Bearer realm="109"')
         .status(401)
         .json({ error: "MCP 연결 키를 확인하세요." });
     if (q.method !== "POST") return r.set("Allow", "POST").sendStatus(405);
     await mcp(q, r, store, agent, site.origin);
   });
   app.post("/api/login", (q, r) => {
-    const k = title.parse(q.body.key);
+    const k = loginKey.parse(q.body.key);
     const code = store.auth(k, "login");
     if (
       !code &&
@@ -126,14 +106,25 @@ export function appFor(store, origin, ownerKey) {
   });
   app.post("/api/logout", (q, r) => {
     store.revoke(q.session.id, "session");
-    r.clearCookie(cookie, { path: "/" }).json({ ok: true });
+    r.clearCookie(cookie, {
+      path: "/",
+      httpOnly: true,
+      sameSite: "lax",
+      secure,
+    }).json({ ok: true });
   });
+  app.get("/api/templates", (_, r) => r.json(store.templates()));
+  app.post("/api/templates", (q, r) => r.json(store.addTemplate(q.body)));
+  app.post("/api/templates/remove", (q, r) =>
+    r.json(store.removeTemplate(q.body)),
+  );
   app.get("/api/boards", (q, r) => {
     let left = 1300000;
     const boards = store.list().map((b) => {
-      const source = store.get(b.id).source;
+      if (left <= 0) return b;
+      const source = store.preview(b.id);
       const s = b.format === "note" ? source.slice(0, 1200) : source;
-      if (s.length < 75000 && left > s.length) {
+      if (s.length < 75000 && s.length <= left) {
         left -= s.length;
         return { ...b, preview: s };
       }
@@ -164,7 +155,8 @@ export function appFor(store, origin, ownerKey) {
     );
     const comments = store.comments(id);
     if (q.link) {
-      const { title, source, format, updated, version } = b;
+      const { title, format, updated, version } = b;
+      const source = store.preview(id);
       return r.json({
         id,
         title,
@@ -194,11 +186,11 @@ export function appFor(store, origin, ownerKey) {
   change("update", (id, d) => store.update(id, d, "나"));
   change("restore", (id, d) => store.restore(id, d, "나"));
   change("meta", (id, d) => store.meta(id, d));
-  change("comments", (id, d, q) => {
-    if (q.link && d.version !== store.info(id).version)
-      fail(409, "최신 버전을 다시 열어주세요.");
-    return store.comment(id, d, q.link ? "게스트 · " + q.link.name : "나");
-  });
+  change("comments", (id, d, q) =>
+    store.comment(id, d, q.link ? "게스트 · " + q.link.name : "나", {
+      latestOnly: !!q.link,
+    }),
+  );
   change("resolve", (id, d) =>
     store.resolve(
       id,

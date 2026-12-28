@@ -233,9 +233,13 @@ function download({ title, source }) {
 
 // Preserve unsupported Markdown from an agent verbatim instead of dropping
 // tables, media, or raw HTML during rich-text serialization.
+const htmlTag =
+  /<!--[\s\S]*?-->|<\/[a-z][a-z0-9-]*\s*>|(?<![\w$])<(?:a|abbr|article|aside|audio|b|blockquote|br|button|canvas|caption|center|cite|code|col|colgroup|dd|del|details|dfn|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|form|h[1-6]|header|hr|i|iframe|img|input|ins|kbd|label|legend|li|main|mark|math|nav|object|ol|option|p|picture|pre|q|rp|rt|ruby|s|samp|script|section|select|small|source|span|strong|style|sub|summary|sup|svg|table|tbody|td|textarea|tfoot|th|thead|time|tr|u|ul|var|video|wbr)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*\/?>|<br\s*\/?>/i;
 function needsSource(source) {
   const prose = source.replace(/^```[^\n]*\n[\s\S]*?^``` *$|`[^`\n]+`/gm, "");
-  return /!\[.*?\]\(|<\/?[a-z][^>]*>|^\s*\|?\s*:?-{3,}:?\s*\|/im.test(prose);
+  return (
+    /!\[.*?\]\(|^\s*\|?\s*:?-{3,}:?\s*\|/im.test(prose) || htmlTag.test(prose)
+  );
 }
 
 export default function Note({ board, close, guard, saved, inspect, notify }) {

@@ -1,4 +1,4 @@
-# Installing Backboard
+# Installing 109
 
 When a user provides this URL, confirm whether they want to install it or just inspect it. Do not deploy based on a URL alone. Read README.md and LICENSE before executing any installer.
 

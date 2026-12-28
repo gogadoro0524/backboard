@@ -35,6 +35,7 @@ const Note = React.lazy(() => import("./Note.jsx"));
 import { Detail, Editor } from "./Detail.jsx";
 import "@fontsource-variable/pretendard";
 import "./style.css";
+import "./templates/gallery.css";
 const filters = {
   query: "",
   section: "all",
@@ -475,6 +476,7 @@ function App() {
         const copy = await api("/boards", {
           title: b.title.slice(0, 94) + " 복사본",
           source: b.source,
+          datasets: b.datasets,
           format: b.format,
           collection: b.collection,
         });
@@ -482,6 +484,7 @@ function App() {
         notify("복제했어요.");
         return open(copy.id);
       }
+      setFilter((f) => (f.templateSource ? { ...f, templateSource: null } : f));
       if (push) history.pushState({}, "", "/b/" + id);
       select(b);
       panel(["history", "comments"].includes(action) ? action : "");
@@ -566,7 +569,7 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    document.title = (board ? board.title + " · " : "") + "Backboard";
+    document.title = (board ? board.title + " · " : "") + "109";
   }, [board?.title]);
   const saved = async (id) => {
     dismiss();
@@ -620,6 +623,16 @@ function App() {
       ) : board ? (
         <Detail
           key={board.id}
+          templates={() => {
+            back();
+            setFilter((f) => ({
+              ...f,
+              section: "templates",
+              query: "",
+              collection: board.collection,
+              templateSource: board.id,
+            }));
+          }}
           board={board}
           tab={tab}
           panel={panel}
@@ -645,6 +658,7 @@ function App() {
             dialog,
             notify,
             mutate,
+            refresh: load,
             filter,
             setFilter,
           }}

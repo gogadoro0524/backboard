@@ -2,7 +2,7 @@ import {DurableObject} from 'cloudflare:workers';
 import {timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import {WebStandardStreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import {WorkspaceStore, digest, parse, fail, title} from '../server/workspace.mjs';
+import {WorkspaceStore, digest, parse, fail, title, loginKey} from '../server/workspace.mjs';
 import {buildServer} from '../server/tools.mjs';
 
 // One private workspace per installation. All document versions, credentials and
@@ -26,7 +26,7 @@ class CloudStore extends WorkspaceStore {
 }
 const sessionKey="__Host-backboard";
 function json(data,status=200,extra={}){
-  return Response.json(data,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',...extra}});
+  return Response.json(data,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','permissions-policy':'camera=(), microphone=(), geolocation=(), payment=()', ...extra}});
 }
 const uuid=z.string().uuid();
 const safeName=title.max(60);
@@ -49,7 +49,7 @@ export class Workspace extends DurableObject {
     if(!owner||owner.length<32)fail(503,"설정이 필요해요.");
     if(isMcp){
       const agent=s.auth(token,'agent');
-      if(!agent) return json({error:'Unauthorized'},401,{'www-authenticate':'Bearer realm="Backboard"'});
+      if(!agent) return json({error:'Unauthorized'},401,{'www-authenticate':'Bearer realm="109"'});
       if(!post)fail(405,'POST only');
       const server=buildServer(s,agent,origin);
       const transport=new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
@@ -61,9 +61,10 @@ export class Workspace extends DurableObject {
       const raw=await req.text();
       if(raw.length>4000000)fail(413,"파일이 너무 커요.");
       try{body=JSON.parse(raw)}catch{fail(400,"잘못된 JSON이에요.")}
+      if(!body||typeof body!=='object'||Array.isArray(body))fail(400,"잘못된 JSON이에요.");
     }
     if(post&&pathname==='/api/login'){
-      const key=title.parse(body.key), code=s.auth(key,'login');
+      const key=loginKey.parse(body.key), code=s.auth(key,'login');
       if(!code&&!timingSafeEqual(Buffer.from(digest(key)),Buffer.from(digest(owner))))fail(401,"접속 키를 확인하세요.");
       if(code)s.revoke(code.id,'login');
       s.query("DELETE FROM credentials WHERE json_extract(body,'$.expires')<=?",Date.now());
@@ -82,15 +83,18 @@ export class Workspace extends DurableObject {
     }else if(!session)fail(401,'로그인이 필요해요.');
     if(post&&pathname==='/api/logout'){
       s.revoke(session.id,'session');
-      return json({ok:true},200,{'set-cookie':sessionKey+'=; Secure; HttpOnly; Max-Age=0; Path=/'});
+      return json({ok:true},200,{'set-cookie':sessionKey+'=; Secure; HttpOnly; SameSite=Lax; Max-Age=0; Path=/'});
     }
+    if(pathname==='/api/templates')return json(post?s.addTemplate(body):s.templates());
+    if(post&&pathname==='/api/templates/remove')return json(s.removeTemplate(body));
     if(pathname==='/api/boards'){
       if(post)return json(s.create(body,"나"));
       let left=1300000;
       const boards=s.list().map(b=>{
-        const src=s.get(b.id).source;
+        if(left<=0)return b;
+        const src=s.preview(b.id);
         const preview=b.format==='note'?src.slice(0,1200):src;
-        if(preview.length<75000&&preview.length<left){left-=preview.length;return {...b,preview}}
+        if(preview.length<75000&&preview.length<=left){left-=preview.length;return {...b,preview}}
         return b;
       });
       return json({boards,folders:s.folders(),agents:s.credentials('agent')})
@@ -108,14 +112,15 @@ export class Workspace extends DurableObject {
     if(post&&pathname==='/api/revoke'){
       s.revoke(uuid.parse(body.id),z.enum(['agent','share']).parse(body.kind));return json({ok:true});
     }
-    const route=pathname.match(/^\/api\/boards\/([\da-f-]{36})(?:\/([a-z]+))?$/);
+    const route=pathname.match(/^\/api\/boards\/([\da-fA-F-]{36})(?:\/([a-z]+))?$/);
     if(!route)fail(404,'경로가 없어요.');
     const [,id,action]=route;
     if(!post&&!action){
       const b=s.get(id,searchParams.has('version')?z.coerce.number().int().positive().parse(searchParams.get('version')):undefined);
       const comments=s.comments(id);
       if(viewer){
-        const {title,source,format,updated,version}=b;
+        const {title,format,updated,version}=b;
+        const source=s.preview(id);
         return json({id,title,source,format,updated,version,latest:version,role:viewer.role,comments:viewer.role==='comment'?comments.filter(c=>c.version>=viewer.since):[]});
       }
       return json({...b,comments,history:s.history(id),links:s.credentials('share',id)});
@@ -126,8 +131,7 @@ export class Workspace extends DurableObject {
       case 'restore':return json(s.restore(id,body,'나'));
       case 'meta':return json(s.meta(id,body));
       case 'comments':
-        if(viewer&&body.version!==s.info(id).version)fail(409,'최신 버전을 다시 열어주세요.');
-        return json(s.comment(id,body,viewer?'게스트 · '+viewer.name:'나'));
+        return json(s.comment(id,body,viewer?'게스트 · '+viewer.name:'나',{latestOnly:!!viewer}));
       case 'resolve':return json(s.resolve(id,uuid.parse(body.id),z.boolean().parse(body.resolved),'나'));
       case 'share':{
         const b=s.info(id);

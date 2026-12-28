@@ -79,7 +79,7 @@ async function ready(url, file) {
   const action = mode === "local" ? "local" : "cloud";
   const origin = new URL(url).origin;
   console.log(
-    "Backboard · " +
+    "109 · " +
       origin +
       "\nMCP · " +
       origin +
@@ -94,7 +94,15 @@ async function ready(url, file) {
 async function running() {
   const file = resolve(localDir, "running.json");
   if (!existsSync(file)) return false;
-  const { origin, control } = JSON.parse(readFileSync(file));
+  let state;
+  try {
+    state = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return false;
+  }
+  if (!state || typeof state !== "object") return false;
+  const { origin, control } = state;
+  if (typeof origin !== "string" || typeof control !== "string") return false;
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
     throw Error("Invalid local endpoint");
   try {
@@ -214,10 +222,10 @@ async function cloud() {
   const origin = readFileSync(endpoint, "utf8").trim();
   const name = readFileSync(cloudName, "utf8").trim();
   if (
-    !/^https:\/\/backboard-[a-f0-9]{14}\.[a-z0-9-]+\.workers\.dev$/.test(
+    !/^https:\/\/backboard-[a-f0-9]{14}\.[a-z0-9-]+\.workers\.dev$/i.test(
       origin,
     ) ||
-    !origin.startsWith("https://" + name + ".")
+    !origin.toLowerCase().startsWith("https://" + name + ".")
   )
     throw Error("Invalid cloud endpoint");
   const key = JSON.parse(readFileSync(secrets)).BACKBOARD_OWNER_KEY;

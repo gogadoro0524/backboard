@@ -6,10 +6,18 @@ export async function mcp(req, res, store, agent, origin) {
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  res.on("close", () => {
-    transport.close();
-    server.close();
-  });
-  await server.connect(transport);
-  await transport.handleRequest(req, res, req.body);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    transport.close().catch(() => {});
+    server.close().catch(() => {});
+  };
+  res.once("close", close);
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } finally {
+    close();
+  }
 }
